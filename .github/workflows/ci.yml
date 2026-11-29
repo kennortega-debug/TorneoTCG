@@ -324,8 +324,8 @@ jobs:
       - name: Obtener credenciales temporales mediante OIDC
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ env.AWS_ROLE_ARN }}
-          aws-region: ${{ env.AWS_REGION }}
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
           role-session-name: GitHubActions-TorneoTCG-EKS
 
       - name: Obtener cuenta AWS y preparar ECR
@@ -418,6 +418,15 @@ jobs:
               docker push "$remote_image"
             fi
           done
+
+      - name: Instalar kubectl
+        uses: azure/setup-kubectl@v4
+
+      - name: Instalar Helm
+        uses: azure/setup-helm@v4
+
+      - name: Instalar envsubst
+        run: sudo apt-get update && sudo apt-get install -y gettext-base
 
       - name: Configurar kubectl para Amazon EKS
         shell: bash
