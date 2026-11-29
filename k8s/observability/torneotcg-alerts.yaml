@@ -1,0 +1,27 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: torneotcg-alerts
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: torneotcg.availability
+      rules:
+        - alert: TorneoTCGServiceDown
+          expr: up{namespace="torneotcg",job="torneotcg-spring"} == 0
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Microservicio TorneoTCG no disponible"
+            description: "Prometheus no puede recolectar métricas del pod {{ $labels.pod }}."
+        - alert: TorneoTCGHighHttp5xx
+          expr: sum(rate(http_server_requests_seconds_count{namespace="torneotcg",status=~"5.."}[5m])) > 1
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Aumento de errores HTTP 5xx"
+            description: "La tasa de respuestas HTTP 5xx supera 1 solicitud por segundo."
