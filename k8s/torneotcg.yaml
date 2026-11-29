@@ -73,6 +73,8 @@ kind: Service
 metadata:
   name: eureka-server
   namespace: torneotcg
+  labels:
+    observability: spring
 spec:
   selector:
     app: eureka-server
@@ -133,6 +135,8 @@ kind: Service
 metadata:
   name: jugador-service
   namespace: torneotcg
+  labels:
+    observability: spring
 spec:
   selector:
     app: jugador-service
@@ -204,6 +208,8 @@ kind: Service
 metadata:
   name: recinto-service
   namespace: torneotcg
+  labels:
+    observability: spring
 spec:
   selector:
     app: recinto-service
@@ -275,6 +281,8 @@ kind: Service
 metadata:
   name: torneos-service
   namespace: torneotcg
+  labels:
+    observability: spring
 spec:
   selector:
     app: torneos-service
@@ -346,6 +354,8 @@ kind: Service
 metadata:
   name: api-gateway
   namespace: torneotcg
+  labels:
+    observability: spring
 spec:
   type: LoadBalancer
   selector:
