@@ -309,7 +309,7 @@ jobs:
         if: env.KUBE_CONFIG == '' || env.MYSQL_ROOT_PASSWORD == '' || env.GRAFANA_ADMIN_PASSWORD == '' || env.GHCR_PULL_USERNAME == '' || env.GHCR_PULL_TOKEN == ''
         run: echo "::notice::Despliegue remoto omitido. Configure KUBE_CONFIG, MYSQL_ROOT_PASSWORD, GRAFANA_ADMIN_PASSWORD, GHCR_PULL_USERNAME y GHCR_PULL_TOKEN en GitHub Actions Secrets."
       - name: Configurar kubectl
-        if: env.KUBE_CONFIG != '' && env.MYSQL_ROOT_PASSWORD != '' && env.GRAFANA_ADMIN_PASSWORD != '' && env.GHCR_PULL_USERNAME != '' && env.GHCR_PULL_TOKEN != '' && env.GHCR_PULL_USERNAME != '' && env.GHCR_PULL_TOKEN != ''
+        if: env.KUBE_CONFIG != '' && env.MYSQL_ROOT_PASSWORD != '' && env.GRAFANA_ADMIN_PASSWORD != '' && env.GHCR_PULL_USERNAME != '' && env.GHCR_PULL_TOKEN != ''
         uses: azure/setup-kubectl@v4
       - name: Configurar Helm
         if: env.KUBE_CONFIG != '' && env.MYSQL_ROOT_PASSWORD != '' && env.GRAFANA_ADMIN_PASSWORD != '' && env.GHCR_PULL_USERNAME != '' && env.GHCR_PULL_TOKEN != ''
