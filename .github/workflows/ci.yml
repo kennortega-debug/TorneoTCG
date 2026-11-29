@@ -230,7 +230,7 @@ jobs:
           curl --retry 20 --retry-delay 3 --retry-connrefused -fsS http://localhost:3100/ready
           curl --retry 20 --retry-delay 3 --retry-connrefused -fsS http://localhost:9091/-/healthy
           for attempt in $(seq 1 30); do
-            targets="$(curl -fsS --get --data-urlencode 'query=count(up{job="spring-boot"})' http://localhost:9090/api/v1/query | jq -r '.data.result[0].value[1] // "0"')"
+            targets="$(curl -fsS --get --data-urlencode 'query=sum(up{job="spring-boot"})' http://localhost:9090/api/v1/query | jq -r '.data.result[0].value[1] // "0"')"
             if [ "${targets%.*}" -ge 5 ]; then break; fi
             sleep 5
           done
