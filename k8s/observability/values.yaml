@@ -7,20 +7,20 @@ prometheus:
       - job_name: torneotcg-spring
         metrics_path: /actuator/prometheus
         kubernetes_sd_configs:
-          - role: pod
+          - role: endpoints
             namespaces:
               names: [torneotcg]
         relabel_configs:
-          - source_labels: [__meta_kubernetes_pod_label_observability]
+          - source_labels: [__meta_kubernetes_service_label_observability]
             action: keep
             regex: spring
-          - source_labels: [__meta_kubernetes_pod_ip]
-            target_label: __address__
-            replacement: $1:8080
+          - source_labels: [__meta_kubernetes_endpoint_port_name]
+            action: keep
+            regex: http
+          - source_labels: [__meta_kubernetes_service_name]
+            target_label: application
           - source_labels: [__meta_kubernetes_pod_name]
             target_label: pod
-          - source_labels: [__meta_kubernetes_pod_label_app]
-            target_label: application
 
 grafana:
   enabled: true
