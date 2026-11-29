@@ -261,8 +261,9 @@ jobs:
           test -s ci-metrics.prom
           grep -q '^torneotcg_test_coverage_percent{' ci-metrics.prom
           DEPLOY_SECONDS=$(( $(date +%s) - DEPLOY_START ))
-          printf '# TYPE torneotcg_deployment_duration_seconds gauge\ntorneotcg_deployment_duration_seconds{branch="main"} %s\n' "$DEPLOY_SECONDS" >> ci-metrics.prom
-          curl --fail --retry 5 --retry-delay 2 --data-binary @ci-metrics.prom http://localhost:9091/metrics/job/torneotcg/branch/${GITHUB_REF_NAME}
+          METRIC_BRANCH="$(printf '%s' "$GITHUB_REF_NAME" | tr '/-' '__')"
+          printf '# TYPE torneotcg_deployment_duration_seconds gauge\ntorneotcg_deployment_duration_seconds{branch="%s"} %s\n' "$METRIC_BRANCH" "$DEPLOY_SECONDS" >> ci-metrics.prom
+          curl --fail --retry 5 --retry-delay 2 --data-binary @ci-metrics.prom "http://localhost:9091/metrics/job/torneotcg/branch/${METRIC_BRANCH}"
       - name: Iniciar sesión en GitHub Container Registry
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: docker/login-action@v3
