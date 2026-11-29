@@ -1,0 +1,29 @@
+groups:
+  - name: torneotcg.availability
+    rules:
+      - alert: TorneoTCGServiceDown
+        expr: up{job="spring-boot"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Microservicio TorneoTCG no disponible"
+          description: "Prometheus no puede consultar {{ $labels.instance }}."
+      - alert: TorneoTCGHighHttp5xx
+        expr: sum by (application) (rate(http_server_requests_seconds_count{status=~"5.."}[5m])) > 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Aumento de respuestas HTTP 5xx"
+          description: "La aplicación {{ $labels.application }} supera 1 error HTTP 5xx por segundo."
+  - name: torneotcg.resources
+    rules:
+      - alert: TorneoTCGContainerHighMemory
+        expr: (container_memory_working_set_bytes{name!=""} / container_spec_memory_limit_bytes{name!=""}) > 0.9
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Consumo de memoria elevado"
+          description: "Un contenedor supera el 90% de su límite de memoria."
