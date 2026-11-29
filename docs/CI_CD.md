@@ -69,6 +69,11 @@ Alloy utiliza la API local de Docker para descubrir contenedores y enviar sus lo
 
 Los manifiestos se encuentran en `k8s/`. Incluyen probes de readiness/liveness, límites de recursos, MySQL con PVC, servicio LoadBalancer para API Gateway y endpoints Prometheus. `k8s/observability/values.yaml` configura kube-prometheus-stack; `torneotcg-alerts.yaml` define alertas de disponibilidad y errores HTTP.
 
-El workflow publica imágenes versionadas por SHA en GHCR. Si se configuran `KUBE_CONFIG`, `MYSQL_ROOT_PASSWORD` y `GRAFANA_ADMIN_PASSWORD` como secretos del repositorio, aplica los manifiestos, instala kube-prometheus-stack y espera los rollouts. Si no existe kubeconfig, el despliegue cloud se omite expresamente y se mantiene el despliegue Compose efímero.
+El workflow publica imágenes versionadas por SHA en GHCR. El job Kubernetes requiere los secretos `KUBE_CONFIG`, `MYSQL_ROOT_PASSWORD`, `GRAFANA_ADMIN_PASSWORD`, `GHCR_PULL_USERNAME` y `GHCR_PULL_TOKEN`. Crea automáticamente `torneotcg-secrets`, `torneotcg-grafana` y `ghcr-pull-secret`, aplica los manifiestos, instala kube-prometheus-stack y espera los rollouts. Si falta cualquiera de esos secretos, el despliegue cloud se omite expresamente. El token GHCR debe tener permiso `read:packages`.
 
 Para proteger calidad y seguridad, Maven, SonarQube Quality Gate y Trivy continúan siendo gates obligatorios: un fallo impide las etapas dependientes. Los secretos de producción se inyectan desde GitHub Actions/Kubernetes y no se almacenan en el repositorio.
+
+
+### Prueba de bloqueo de políticas
+
+`scripts/audit-ci-policy.sh` comprueba que SonarQube espera el Quality Gate, que Trivy devuelve error ante vulnerabilidades HIGH/CRITICAL y que el job de construcción depende de los gates. `scripts/test-audit-ci-policy.sh` ejecuta la auditoría sobre el workflow real y luego sobre una copia deliberadamente debilitada; la segunda ejecución debe fallar. Así se verifica que una eliminación accidental del control no pase inadvertida. Además, las etapas de construcción y despliegue dependen de que las pruebas, SonarQube y la auditoría terminen correctamente.
