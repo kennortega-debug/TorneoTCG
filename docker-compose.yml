@@ -175,8 +175,19 @@ services:
     ports: ["9090:9090"]
     volumes:
       - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./observability/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
       - prometheus_data:/prometheus
     depends_on: [api-gateway, eureka-server, jugador-service, recinto-service, torneos-service, cadvisor, node-exporter, pushgateway]
+    restart: unless-stopped
+    networks: [network-tcg]
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    container_name: torneotcg-alertmanager
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml"]
+    ports: ["9093:9093"]
+    volumes:
+      - ./observability/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
     restart: unless-stopped
     networks: [network-tcg]
 
