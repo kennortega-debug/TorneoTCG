@@ -51,7 +51,7 @@ jobs:
           if-no-files-found: warn
 
   security:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'
     name: Análisis estático SonarQube
     needs: tests
     runs-on: ubuntu-latest
@@ -126,10 +126,21 @@ jobs:
         with:
           args: -Dsonar.qualitygate.wait=true -Dsonar.qualitygate.timeout=300
 
-  container-build-scan-deploy:
-    if: always() && needs.tests.result == 'success' && (needs.security.result == 'success' || needs.security.result == 'skipped')
-    name: Construcción, escaneo y despliegue Compose
+  policy-audit:
+    name: Auditoría de políticas CI/CD
     needs: [tests, security]
+    if: always() && needs.tests.result == 'success' && needs.security.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v5
+      - name: Verificar gates y probar rechazo de configuración insegura
+        run: bash scripts/test-audit-ci-policy.sh
+
+  container-build-scan-deploy:
+    if: always() && needs.tests.result == 'success' && needs.security.result == 'success' && needs.policy-audit.result == 'success'
+    name: Construcción, escaneo y despliegue Compose
+    needs: [tests, security, policy-audit]
     runs-on: ubuntu-latest
     env:
       IMAGE_TAG: ${{ github.sha }}
@@ -205,18 +216,28 @@ jobs:
           vuln-type: os,library
           severity: HIGH,CRITICAL
       - name: Desplegar entorno simulado en Docker Compose
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
         run: |
           echo "DEPLOY_START=$(date +%s)" >> "$GITHUB_ENV"
           docker compose up -d --wait --wait-timeout 360
       - name: Prueba de humo del despliegue
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
         run: |
           set -euo pipefail
           curl --retry 20 --retry-delay 5 --retry-connrefused -fsS http://localhost:8080/actuator/health
+          curl --retry 20 --retry-delay 3 --retry-connrefused -fsS http://localhost:9090/-/ready
+          curl --retry 20 --retry-delay 3 --retry-connrefused -fsS http://localhost:3000/api/health
+          curl --retry 20 --retry-delay 3 --retry-connrefused -fsS http://localhost:3100/ready
+          curl --retry 20 --retry-delay 3 --retry-connrefused -fsS http://localhost:9091/-/healthy
+          for attempt in $(seq 1 30); do
+            targets="$(curl -fsS --get --data-urlencode 'query=count(up{job="spring-boot"})' http://localhost:9090/api/v1/query | jq -r '.data.result[0].value[1] // "0"')"
+            if [ "${targets%.*}" -ge 5 ]; then break; fi
+            sleep 5
+          done
+          test "${targets%.*}" -ge 5
           docker compose ps
       - name: Publicar cobertura y duración en Pushgateway
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
         shell: bash
         run: |
           set -euo pipefail
@@ -234,12 +255,14 @@ jobs:
                   percent = (covered * 100.0 / total) if total else 0.0
                   output.append(f'torneotcg_test_coverage_percent{{module="{module}"}} {percent:.2f}')
           with open('ci-metrics.prom', 'w', encoding='utf-8') as metrics:
-              metrics.write('# TYPE torneotcg_test_coverage_percent gauge\\n')
-              metrics.write('\\n'.join(output) + '\\n')
+              metrics.write('# TYPE torneotcg_test_coverage_percent gauge\n')
+              metrics.write('\n'.join(output) + '\n')
           PY
+          test -s ci-metrics.prom
+          grep -q '^torneotcg_test_coverage_percent{' ci-metrics.prom
           DEPLOY_SECONDS=$(( $(date +%s) - DEPLOY_START ))
-          printf '# TYPE torneotcg_deployment_duration_seconds gauge\\ntorneotcg_deployment_duration_seconds{branch="main"} %s\\n' "$DEPLOY_SECONDS" >> ci-metrics.prom
-          curl --fail --retry 5 --retry-delay 2 --data-binary @ci-metrics.prom http://localhost:9091/metrics/job/torneotcg/branch/main
+          printf '# TYPE torneotcg_deployment_duration_seconds gauge\ntorneotcg_deployment_duration_seconds{branch="main"} %s\n' "$DEPLOY_SECONDS" >> ci-metrics.prom
+          curl --fail --retry 5 --retry-delay 2 --data-binary @ci-metrics.prom http://localhost:9091/metrics/job/torneotcg/branch/${GITHUB_REF_NAME}
       - name: Iniciar sesión en GitHub Container Registry
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: docker/login-action@v3
@@ -276,14 +299,16 @@ jobs:
       KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
       MYSQL_ROOT_PASSWORD: ${{ secrets.MYSQL_ROOT_PASSWORD }}
       GRAFANA_ADMIN_PASSWORD: ${{ secrets.GRAFANA_ADMIN_PASSWORD }}
+      GHCR_PULL_USERNAME: ${{ secrets.GHCR_PULL_USERNAME }}
+      GHCR_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
     steps:
       - name: Descargar código
         uses: actions/checkout@v5
       - name: Informar configuración pendiente
-        if: env.KUBE_CONFIG == '' || env.MYSQL_ROOT_PASSWORD == '' || env.GRAFANA_ADMIN_PASSWORD == ''
-        run: echo "::notice::Despliegue remoto omitido. Configure KUBE_CONFIG, MYSQL_ROOT_PASSWORD y GRAFANA_ADMIN_PASSWORD en GitHub Actions Secrets."
+        if: env.KUBE_CONFIG == '' || env.MYSQL_ROOT_PASSWORD == '' || env.GRAFANA_ADMIN_PASSWORD == '' || env.GHCR_PULL_USERNAME == '' || env.GHCR_PULL_TOKEN == ''
+        run: echo "::notice::Despliegue remoto omitido. Configure KUBE_CONFIG, MYSQL_ROOT_PASSWORD, GRAFANA_ADMIN_PASSWORD, GHCR_PULL_USERNAME y GHCR_PULL_TOKEN en GitHub Actions Secrets."
       - name: Configurar kubectl
-        if: env.KUBE_CONFIG != '' && env.MYSQL_ROOT_PASSWORD != '' && env.GRAFANA_ADMIN_PASSWORD != ''
+        if: env.KUBE_CONFIG != '' && env.MYSQL_ROOT_PASSWORD != '' && env.GRAFANA_ADMIN_PASSWORD != '' && env.GHCR_PULL_USERNAME != '' && env.GHCR_PULL_TOKEN != ''
         uses: azure/setup-kubectl@v4
       - name: Configurar Helm
         if: env.KUBE_CONFIG != '' && env.MYSQL_ROOT_PASSWORD != '' && env.GRAFANA_ADMIN_PASSWORD != ''
@@ -297,6 +322,7 @@ jobs:
           echo "$KUBE_CONFIG" | base64 --decode > "$HOME/.kube/config"
           kubectl create namespace torneotcg --dry-run=client -o yaml | kubectl apply -f -
           kubectl create secret generic torneotcg-secrets -n torneotcg --from-literal=mysql-root-password="$MYSQL_ROOT_PASSWORD" --dry-run=client -o yaml | kubectl apply -f -
+          kubectl create secret docker-registry ghcr-pull-secret -n torneotcg --docker-server=ghcr.io --docker-username="$GHCR_PULL_USERNAME" --docker-password="$GHCR_PULL_TOKEN" --dry-run=client -o yaml | kubectl apply -f -
           kubectl create namespace monitoring --dry-run=client -o yaml | kubectl apply -f -
           kubectl create secret generic torneotcg-grafana -n monitoring --from-literal=admin-user=admin --from-literal=admin-password="$GRAFANA_ADMIN_PASSWORD" --dry-run=client -o yaml | kubectl apply -f -
           helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
