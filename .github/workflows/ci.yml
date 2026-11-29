@@ -457,7 +457,7 @@ jobs:
           helm repo update
           helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack \
             --namespace monitoring -f k8s/observability/values.yaml --wait --timeout 15m
-          envsubst '\${AWS_ACCOUNT_ID} \${AWS_REGION} \${GITHUB_SHA}' < k8s/torneotcg.yaml | kubectl apply -f -
+          envsubst '${AWS_ACCOUNT_ID} ${AWS_REGION} ${GITHUB_SHA}' < k8s/torneotcg.yaml | kubectl apply -f -
           kubectl apply -f k8s/observability/torneotcg-alerts.yaml
           for service in api-gateway eureka-server jugador-service recinto-service torneos-service; do
             kubectl -n torneotcg rollout status "deployment/$service" --timeout=5m
