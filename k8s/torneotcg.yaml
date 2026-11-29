@@ -99,8 +99,6 @@ spec:
         app: eureka-server
         observability: spring
     spec:
-      imagePullSecrets:
-        - name: ghcr-pull-secret
       containers:
         - name: eureka-server
           image: ghcr.io/kennortega-debug/torneotcg-eureka-server:latest
