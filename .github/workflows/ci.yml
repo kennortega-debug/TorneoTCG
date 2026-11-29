@@ -10,6 +10,7 @@ on:
 permissions:
   contents: read
   packages: write
+  id-token: write
 
 concurrency:
   group: torneotcg-${{ github.ref }}
@@ -51,7 +52,7 @@ jobs:
           if-no-files-found: warn
 
   security:
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feature/ep3-observability')
     name: Análisis estático SonarQube
     needs: tests
     runs-on: ubuntu-latest
@@ -337,3 +338,110 @@ jobs:
             kubectl -n torneotcg set image "deployment/$service" "$service=ghcr.io/$OWNER/torneotcg-$service:$GITHUB_SHA"
             kubectl -n torneotcg rollout status "deployment/$service" --timeout=5m
           done
+
+
+  deploy-aws-eks:
+    name: Despliegue real en Amazon EKS
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feature/ep3-observability'
+    needs: container-build-scan-deploy
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      EKS_CLUSTER_NAME: ${{ vars.EKS_CLUSTER_NAME }}
+      AWS_ROLE_ARN: ${{ secrets.AWS_ROLE_ARN }}
+      MYSQL_ROOT_PASSWORD: ${{ secrets.MYSQL_ROOT_PASSWORD }}
+      GRAFANA_ADMIN_PASSWORD: ${{ secrets.GRAFANA_ADMIN_PASSWORD }}
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v5
+
+      - name: Validar configuración AWS
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in AWS_REGION EKS_CLUSTER_NAME AWS_ROLE_ARN MYSQL_ROOT_PASSWORD GRAFANA_ADMIN_PASSWORD; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::Falta configurar ${name} en GitHub Actions."
+              exit 1
+            fi
+          done
+
+      - name: Obtener credenciales temporales mediante OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: GitHubActions-TorneoTCG-EKS
+
+      - name: Obtener cuenta AWS y preparar ECR
+        shell: bash
+        run: |
+          set -euo pipefail
+          AWS_ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)"
+          echo "AWS_ACCOUNT_ID=$AWS_ACCOUNT_ID" >> "$GITHUB_ENV"
+          for service in api-gateway eureka-server jugador-service recinto-service torneos-service; do
+            repository="torneotcg-$service"
+            if ! aws ecr describe-repositories --repository-names "$repository" >/dev/null 2>&1; then
+              aws ecr create-repository --repository-name "$repository" \
+                --image-scanning-configuration scanOnPush=true \
+                --image-tag-mutability IMMUTABLE >/dev/null
+            fi
+          done
+          aws ecr get-login-password --region "$AWS_REGION" | \
+            docker login --username AWS --password-stdin "$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com"
+
+      - name: Construir, escanear y publicar imágenes inmutables en ECR
+        shell: bash
+        run: |
+          set -euo pipefail
+          registry="$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com"
+          for service in api-gateway eureka-server jugador-service recinto-service torneos-service; do
+            local_image="torneotcg-$service:$GITHUB_SHA"
+            remote_image="$registry/torneotcg-$service:$GITHUB_SHA"
+            docker build --pull -t "$local_image" "./$service"
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+              aquasec/trivy:0.69.3 image --exit-code 1 --ignore-unfixed \
+              --severity HIGH,CRITICAL "$local_image"
+            docker tag "$local_image" "$remote_image"
+            docker push "$remote_image"
+          done
+
+      - name: Configurar kubectl para Amazon EKS
+        shell: bash
+        run: |
+          set -euo pipefail
+          aws eks update-kubeconfig --region "$AWS_REGION" --name "$EKS_CLUSTER_NAME"
+          kubectl cluster-info
+
+      - name: Configurar kubectl y secretos de la aplicación
+        shell: bash
+        run: |
+          set -euo pipefail
+          kubectl create namespace torneotcg --dry-run=client -o yaml | kubectl apply -f -
+          kubectl create secret generic torneotcg-secrets -n torneotcg \
+            --from-literal=mysql-root-password="$MYSQL_ROOT_PASSWORD" \
+            --dry-run=client -o yaml | kubectl apply -f -
+          kubectl create namespace monitoring --dry-run=client -o yaml | kubectl apply -f -
+          kubectl create secret generic torneotcg-grafana -n monitoring \
+            --from-literal=admin-user=admin \
+            --from-literal=admin-password="$GRAFANA_ADMIN_PASSWORD" \
+            --dry-run=client -o yaml | kubectl apply -f -
+
+      - name: Instalar monitoreo y desplegar microservicios
+        shell: bash
+        run: |
+          set -euo pipefail
+          helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+          helm repo update
+          helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack \
+            --namespace monitoring -f k8s/observability/values.yaml --wait --timeout 15m
+          envsubst < k8s/torneotcg.yaml | kubectl apply -f -
+          kubectl apply -f k8s/observability/torneotcg-alerts.yaml
+          for service in api-gateway eureka-server jugador-service recinto-service torneos-service; do
+            kubectl -n torneotcg rollout status "deployment/$service" --timeout=5m
+          done
+          kubectl -n torneotcg get pods -o wide
+          kubectl -n torneotcg get services
