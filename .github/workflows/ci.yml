@@ -400,13 +400,73 @@ jobs:
           registry="$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com"
           for service in api-gateway eureka-server jugador-service recinto-service torneos-service; do
             local_image="torneotcg-$service:$GITHUB_SHA"
-            remote_image="$registry/torneotcg-$service:$GITHUB_SHA"
             docker build --pull -t "$local_image" "./$service"
-            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
-              aquasec/trivy:0.69.3 image --exit-code 1 --ignore-unfixed \
-              --severity HIGH,CRITICAL "$local_image"
-            docker tag "$local_image" "$remote_image"
-            docker push "$remote_image"
+          done
+
+      - name: Escanear imagen API Gateway con Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          image-ref: torneotcg-api-gateway:${{ github.sha }}
+          format: table
+          exit-code: '1'
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: HIGH,CRITICAL
+
+      - name: Escanear imagen Eureka con Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          image-ref: torneotcg-eureka-server:${{ github.sha }}
+          format: table
+          exit-code: '1'
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: HIGH,CRITICAL
+
+      - name: Escanear imagen Jugador con Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          image-ref: torneotcg-jugador-service:${{ github.sha }}
+          format: table
+          exit-code: '1'
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: HIGH,CRITICAL
+
+      - name: Escanear imagen Recinto con Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          image-ref: torneotcg-recinto-service:${{ github.sha }}
+          format: table
+          exit-code: '1'
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: HIGH,CRITICAL
+
+      - name: Escanear imagen Torneos con Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          image-ref: torneotcg-torneos-service:${{ github.sha }}
+          format: table
+          exit-code: '1'
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: HIGH,CRITICAL
+
+      - name: Publicar imágenes inmutables en ECR
+        shell: bash
+        run: |
+          set -euo pipefail
+          registry="$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com"
+          for service in api-gateway eureka-server jugador-service recinto-service torneos-service; do
+            repository="torneotcg-$service"
+            remote_image="$registry/$repository:$GITHUB_SHA"
+            if aws ecr describe-images --repository-name "$repository" --image-ids imageTag="$GITHUB_SHA" >/dev/null 2>&1; then
+              echo "La imagen $remote_image ya existe; se conserva el tag inmutable."
+            else
+              docker tag "torneotcg-$service:$GITHUB_SHA" "$remote_image"
+              docker push "$remote_image"
+            fi
           done
 
       - name: Configurar kubectl para Amazon EKS
