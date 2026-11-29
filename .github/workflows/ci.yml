@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: read
+  packages: write
 
 concurrency:
   group: torneotcg-${{ github.ref }}
@@ -44,7 +45,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: surefire-${{ matrix.service }}
-          path: ${{ matrix.service }}/target/surefire-reports/
+          path: |
+            ${{ matrix.service }}/target/surefire-reports/
+            ${{ matrix.service }}/target/site/jacoco/
           if-no-files-found: warn
 
   security:
@@ -137,10 +140,18 @@ jobs:
         run: docker compose config --quiet
         env:
           MYSQL_ROOT_PASSWORD: local-ci-validation-only
-      - name: Generar credencial efímera para MySQL
-        run: echo "MYSQL_ROOT_PASSWORD=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+      - name: Generar credenciales efímeras
+        run: |
+          echo "MYSQL_ROOT_PASSWORD=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          echo "GRAFANA_ADMIN_PASSWORD=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
       - name: Construir imágenes Docker
         run: docker compose build --pull
+      - name: Descargar reportes de cobertura
+        uses: actions/download-artifact@v4
+        with:
+          pattern: jacoco-*
+          path: coverage
+          merge-multiple: false
       - name: Escanear imagen API Gateway
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -188,16 +199,106 @@ jobs:
           severity: HIGH,CRITICAL
       - name: Desplegar entorno simulado en Docker Compose
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        run: docker compose up -d --wait --wait-timeout 360
+        run: |
+          echo "DEPLOY_START=$(date +%s)" >> "$GITHUB_ENV"
+          docker compose up -d --wait --wait-timeout 360
       - name: Prueba de humo del despliegue
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         run: |
           set -euo pipefail
           curl --retry 20 --retry-delay 5 --retry-connrefused -fsS http://localhost:8080/actuator/health
           docker compose ps
+      - name: Publicar cobertura y duración en Pushgateway
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import glob, os, xml.etree.ElementTree as ET
+          output = []
+          for report in glob.glob('coverage/**/jacoco.xml', recursive=True):
+              module = report.split('/')[1].removeprefix('jacoco-')
+              root = ET.parse(report).getroot()
+              counters = [c for c in root.findall('counter') if c.attrib.get('type') == 'LINE']
+              if counters:
+                  missed = sum(int(c.attrib['missed']) for c in counters)
+                  covered = sum(int(c.attrib['covered']) for c in counters)
+                  total = missed + covered
+                  percent = (covered * 100.0 / total) if total else 0.0
+                  output.append(f'torneotcg_test_coverage_percent{{module="{module}"}} {percent:.2f}')
+          with open('ci-metrics.prom', 'w', encoding='utf-8') as metrics:
+              metrics.write('# TYPE torneotcg_test_coverage_percent gauge\\n')
+              metrics.write('\\n'.join(output) + '\\n')
+          PY
+          DEPLOY_SECONDS=$(( $(date +%s) - DEPLOY_START ))
+          printf '# TYPE torneotcg_deployment_duration_seconds gauge\\ntorneotcg_deployment_duration_seconds{branch="main"} %s\\n' "$DEPLOY_SECONDS" >> ci-metrics.prom
+          curl --fail --retry 5 --retry-delay 2 --data-binary @ci-metrics.prom http://localhost:9091/metrics/job/torneotcg/branch/main
+      - name: Iniciar sesión en GitHub Container Registry
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publicar imágenes versionadas en GHCR
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        shell: bash
+        run: |
+          set -euo pipefail
+          OWNER="$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')"
+          for service in api-gateway eureka-server jugador-service recinto-service torneos-service; do
+            source="torneotcg-${service}:${GITHUB_SHA}"
+            target="ghcr.io/${OWNER}/torneotcg-${service}:${GITHUB_SHA}"
+            docker tag "$source" "$target"
+            docker push "$target"
+          done
       - name: Diagnóstico de contenedores
         if: failure()
         run: docker compose ps --all && docker compose logs --no-color
       - name: Limpiar entorno simulado
         if: always()
         run: docker compose down --volumes --remove-orphans
+
+
+  deploy-kubernetes:
+    name: Despliegue Kubernetes (opcional)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: container-build-scan-deploy
+    runs-on: ubuntu-latest
+    env:
+      KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+      MYSQL_ROOT_PASSWORD: ${{ secrets.MYSQL_ROOT_PASSWORD }}
+      GRAFANA_ADMIN_PASSWORD: ${{ secrets.GRAFANA_ADMIN_PASSWORD }}
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v4
+      - name: Informar configuración pendiente
+        if: env.KUBE_CONFIG == '' || env.MYSQL_ROOT_PASSWORD == '' || env.GRAFANA_ADMIN_PASSWORD == ''
+        run: echo "::notice::Despliegue remoto omitido. Configure KUBE_CONFIG, MYSQL_ROOT_PASSWORD y GRAFANA_ADMIN_PASSWORD en GitHub Actions Secrets."
+      - name: Configurar kubectl
+        if: env.KUBE_CONFIG != '' && env.MYSQL_ROOT_PASSWORD != '' && env.GRAFANA_ADMIN_PASSWORD != ''
+        uses: azure/setup-kubectl@v4
+      - name: Configurar Helm
+        if: env.KUBE_CONFIG != '' && env.MYSQL_ROOT_PASSWORD != '' && env.GRAFANA_ADMIN_PASSWORD != ''
+        uses: azure/setup-helm@v4
+      - name: Desplegar aplicación y monitoreo en Kubernetes
+        if: env.KUBE_CONFIG != '' && env.MYSQL_ROOT_PASSWORD != '' && env.GRAFANA_ADMIN_PASSWORD != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.kube"
+          echo "$KUBE_CONFIG" | base64 --decode > "$HOME/.kube/config"
+          kubectl create namespace torneotcg --dry-run=client -o yaml | kubectl apply -f -
+          kubectl create secret generic torneotcg-secrets -n torneotcg --from-literal=mysql-root-password="$MYSQL_ROOT_PASSWORD" --dry-run=client -o yaml | kubectl apply -f -
+          kubectl create namespace monitoring --dry-run=client -o yaml | kubectl apply -f -
+          kubectl create secret generic torneotcg-grafana -n monitoring --from-literal=admin-user=admin --from-literal=admin-password="$GRAFANA_ADMIN_PASSWORD" --dry-run=client -o yaml | kubectl apply -f -
+          helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+          helm repo update
+          helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack --namespace monitoring -f k8s/observability/values.yaml --wait --timeout 10m
+          kubectl apply -f k8s/torneotcg.yaml
+          kubectl apply -f k8s/observability/torneotcg-alerts.yaml
+          OWNER="$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')"
+          for service in api-gateway eureka-server jugador-service recinto-service torneos-service; do
+            kubectl -n torneotcg set image "deployment/$service" "$service=ghcr.io/$OWNER/torneotcg-$service:$GITHUB_SHA"
+            kubectl -n torneotcg rollout status "deployment/$service" --timeout=5m
+          done
