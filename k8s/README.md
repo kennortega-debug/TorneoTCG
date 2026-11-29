@@ -24,6 +24,8 @@ kubectl -n monitoring create secret generic torneotcg-grafana \
   --from-literal=admin-password='CAMBIAR_POR_UNA_CLAVE_SEGURA'
 ```
 
+Para descargar imágenes GHCR privadas, configura un `imagePullSecret` en el namespace `torneotcg`; alternativamente, cambia la visibilidad de los paquetes a pública desde GitHub Packages. El workflow no cambia automáticamente la visibilidad de los paquetes.
+
 ## Instalar monitoreo
 
 ```bash
