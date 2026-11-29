@@ -6,6 +6,7 @@ Los manifiestos despliegan MySQL con volumen persistente, Eureka, los tres micro
 
 - Clúster Kubernetes accesible mediante kubectl (por ejemplo, AKS, EKS o GKE).
 - Permiso para descargar las imágenes GHCR del repositorio.
+- En GitHub Actions: secretos `KUBE_CONFIG`, `MYSQL_ROOT_PASSWORD`, `GRAFANA_ADMIN_PASSWORD`, `GHCR_PULL_USERNAME` y `GHCR_PULL_TOKEN`.
 - Helm 3.
 - Secretos creados fuera del repositorio.
 
@@ -24,7 +25,7 @@ kubectl -n monitoring create secret generic torneotcg-grafana \
   --from-literal=admin-password='CAMBIAR_POR_UNA_CLAVE_SEGURA'
 ```
 
-Para descargar imágenes GHCR privadas, configura un `imagePullSecret` en el namespace `torneotcg`; alternativamente, cambia la visibilidad de los paquetes a pública desde GitHub Packages. El workflow no cambia automáticamente la visibilidad de los paquetes.
+El workflow crea `ghcr-pull-secret` automáticamente usando `GHCR_PULL_USERNAME` y `GHCR_PULL_TOKEN` (token con permiso `read:packages`). Los cinco Deployments referencian ese secreto. No se cambia automáticamente la visibilidad de los paquetes.
 
 ## Instalar monitoreo
 
@@ -58,4 +59,4 @@ kubectl -n torneotcg set image deployment/torneos-service torneos-service=ghcr.i
 kubectl -n torneotcg rollout status deployment --timeout=5m
 ```
 
-El workflow solo realizará el despliegue remoto cuando exista el secreto GitHub `KUBE_CONFIG`. La ejecución de la EV3 no debe confundirse con el despliegue local/efímero de Docker Compose.
+El workflow solo realizará el despliegue remoto cuando estén configurados los cinco secretos indicados en Requisitos. La ejecución de la EV3 no debe confundirse con el despliegue local/efímero de Docker Compose.
