@@ -143,3 +143,37 @@ docker compose build
 docker compose logs -f
 docker compose ps
 ```
+
+ 
+## Evaluación Parcial 3 — Observabilidad y entornos reales
+
+Se agregó una pila de observabilidad para desarrollo y una base de despliegue Kubernetes:
+
+- **Métricas Spring Boot:** Micrometer Prometheus Registry en los cinco módulos y endpoint `/actuator/prometheus`.
+- **Prometheus:** recolecta disponibilidad, métricas JVM/HTTP, CPU y memoria de contenedores, y métricas publicadas por CI.
+- **Grafana:** dashboard provisionado `TorneoTCG - Observabilidad` con disponibilidad, CPU, memoria, tasa HTTP 5xx, cobertura JaCoCo y duración del despliegue.
+- **Logs centralizados:** Grafana Alloy descubre contenedores Docker y envía logs a Loki; Grafana consulta Loki como datasource.
+- **Cobertura:** JaCoCo genera reportes XML en los cinco módulos. GitHub Actions publica cobertura por módulo en Pushgateway.
+- **Trazabilidad:** CI registra duración del despliegue y publica imágenes en GHCR etiquetadas con el SHA del commit.
+- **Kubernetes:** manifiestos para MySQL persistente, Eureka, los tres servicios de dominio y API Gateway, con probes, recursos y endpoints de métricas. Se incluye configuración Helm para Prometheus Operator/Grafana y reglas de alertas.
+
+### Iniciar observabilidad local
+
+1. Copiar `.env.example` a `.env` y cambiar ambas contraseñas.
+2. Levantar el sistema completo:
+
+   ```bash
+   docker compose up -d --build --wait
+   ```
+
+3. Abrir Grafana en `http://localhost:3000` (admin y la contraseña `GRAFANA_ADMIN_PASSWORD`).
+4. Abrir Prometheus en `http://localhost:9090`.
+5. Consultar logs desde el datasource Loki en Grafana.
+
+La pila local está pensada para laboratorio. No exponer Prometheus, Loki, Pushgateway ni Actuator a Internet sin autenticación, TLS y controles de red.
+
+### Despliegue Kubernetes
+
+Consultar [k8s/README.md](k8s/README.md). Para activar el despliegue remoto desde GitHub Actions se deben configurar los secretos `KUBE_CONFIG` (kubeconfig codificado en Base64), `MYSQL_ROOT_PASSWORD` y `GRAFANA_ADMIN_PASSWORD`. Las imágenes GHCR deben ser accesibles desde el clúster; para un clúster privado se debe crear un imagePullSecret.
+
+Sin `KUBE_CONFIG`, el workflow ejecuta la validación y el despliegue simulado con Docker Compose, pero omite el despliegue remoto. La existencia de manifiestos no equivale a un clúster cloud ya aprovisionado.
