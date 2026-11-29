@@ -44,7 +44,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: surefire-${{ matrix.service }}
+          name: jacoco-${{ matrix.service }}
           path: |
             ${{ matrix.service }}/target/surefire-reports/
             ${{ matrix.service }}/target/site/jacoco/
@@ -140,6 +140,7 @@ jobs:
         run: docker compose config --quiet
         env:
           MYSQL_ROOT_PASSWORD: local-ci-validation-only
+          GRAFANA_ADMIN_PASSWORD: local-ci-validation-only
       - name: Generar credenciales efímeras
         run: |
           echo "MYSQL_ROOT_PASSWORD=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
