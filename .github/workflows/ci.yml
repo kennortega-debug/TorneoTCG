@@ -55,6 +55,7 @@ jobs:
     name: Análisis estático SonarQube
     needs: tests
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:16-alpine
@@ -92,7 +93,7 @@ jobs:
         run: |
           set -euo pipefail
           for service in api-gateway eureka-server jugador-service recinto-service torneos-service; do
-            mvn -B -ntp -f "$service/pom.xml" clean verify
+            mvn -B -ntp -DskipTests -f "$service/pom.xml" clean package
           done
       - name: Esperar disponibilidad de SonarQube
         shell: bash
