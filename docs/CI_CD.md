@@ -77,3 +77,14 @@ Para proteger calidad y seguridad, Maven, SonarQube Quality Gate y Trivy contin�
 ### Prueba de bloqueo de políticas
 
 `scripts/audit-ci-policy.sh` comprueba que SonarQube espera el Quality Gate, que Trivy devuelve error ante vulnerabilidades HIGH/CRITICAL y que el job de construcción depende de los gates. `scripts/test-audit-ci-policy.sh` ejecuta la auditoría sobre el workflow real y luego sobre una copia deliberadamente debilitada; la segunda ejecución debe fallar. Así se verifica que una eliminación accidental del control no pase inadvertida. Además, las etapas de construcción y despliegue dependen de que las pruebas, SonarQube y la auditoría terminen correctamente.
+
+
+## Despliegue cloud en AWS (EP3)
+
+El despliegue real en Amazon EKS se ejecuta manualmente desde la rama `feature/ep3-observability` mediante el job `deploy-aws-eks`. Este job depende del pipeline de pruebas, SonarQube Quality Gate, auditoría de políticas, construcción Docker y escaneo Trivy. No se ejecuta en Pull Requests ni modifica `main`.
+
+La autenticación utiliza GitHub Actions OIDC para asumir un rol IAM temporal. Se requieren las variables `AWS_REGION` y `EKS_CLUSTER_NAME), y los secretos `AWS_ROLE_ARN`, `MYSQL_ROOT_PASSWORD` y `GRAFANA_ADMIN_PASSWORD`. No se almacenan access keys ni kubeconfig estáticos.
+
+El job crea los repositorios ECR si no existen, construye y escanea las cinco imágenes y las publica con el SHA inmutable del commit. Después ejecuta `aws eks update-kubeconfig`, crea secretos Kubernetes, instala `kube-prometheus-stack` con Helm y aplica los manifiestos. Los nodos EKS necesitan permiso IAM de lectura ECR y el rol de GitHub Actions debe estar autorizado mediante EKS Access Entries.
+
+El despliegue real requiere aprovisionar previamente el clúster EKS, nodos, red y proveedor OIDC/rol IAM. La ejecución manual del workflow no crea la infraestructura EKS y no demuestra un despliegue exitoso hasta que el job termine correctamente. Revisar `k8s/README.md` para el procedimiento y permisos.
