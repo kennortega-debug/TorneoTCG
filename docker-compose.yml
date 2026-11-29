@@ -28,7 +28,7 @@ services:
     ports: ["8761:8761"]
     environment:
       SERVER_PORT: 8761
-      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info,prometheus,metrics
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8761/actuator/health >/dev/null"]
       interval: 15s
@@ -56,7 +56,7 @@ services:
       SPRING_DATASOURCE_USERNAME: root
       SPRING_DATASOURCE_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Define MYSQL_ROOT_PASSWORD en .env}
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
-      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info,prometheus,metrics
     depends_on:
       mysql-db: {condition: service_healthy}
       eureka-server: {condition: service_healthy}
@@ -87,7 +87,7 @@ services:
       SPRING_DATASOURCE_USERNAME: root
       SPRING_DATASOURCE_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Define MYSQL_ROOT_PASSWORD en .env}
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
-      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info,prometheus,metrics
     depends_on:
       mysql-db: {condition: service_healthy}
       eureka-server: {condition: service_healthy}
@@ -118,7 +118,7 @@ services:
       SPRING_DATASOURCE_USERNAME: root
       SPRING_DATASOURCE_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Define MYSQL_ROOT_PASSWORD en .env}
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
-      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info,prometheus,metrics
     depends_on:
       mysql-db: {condition: service_healthy}
       eureka-server: {condition: service_healthy}
@@ -146,7 +146,7 @@ services:
     environment:
       SERVER_PORT: 8080
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
-      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info,prometheus,metrics
     depends_on:
       eureka-server: {condition: service_healthy}
       jugador-service: {condition: service_healthy}
@@ -168,8 +168,94 @@ services:
           cpus: "0.75"
           memory: 512M
 
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    container_name: torneotcg-prometheus
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus", "--storage.tsdb.retention.time=7d"]
+    ports: ["9090:9090"]
+    volumes:
+      - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    depends_on: [api-gateway, eureka-server, jugador-service, recinto-service, torneos-service, cadvisor, node-exporter, pushgateway]
+    restart: unless-stopped
+    networks: [network-tcg]
+
+  grafana:
+    image: grafana/grafana:12.2.0
+    container_name: torneotcg-grafana
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Define GRAFANA_ADMIN_PASSWORD en .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    ports: ["3000:3000"]
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on: [prometheus, loki]
+    restart: unless-stopped
+    networks: [network-tcg]
+
+  loki:
+    image: grafana/loki:3.5.6
+    container_name: torneotcg-loki
+    command: ["-config.file=/etc/loki/loki.yml"]
+    ports: ["3100:3100"]
+    volumes:
+      - ./observability/loki/loki.yml:/etc/loki/loki.yml:ro
+      - loki_data:/loki
+    restart: unless-stopped
+    networks: [network-tcg]
+
+  alloy:
+    image: grafana/alloy:v1.11.0
+    container_name: torneotcg-alloy
+    command: ["run", "--server.http.listen-addr=0.0.0.0:12345", "--storage.path=/var/lib/alloy/data", "/etc/alloy/config.alloy"]
+    volumes:
+      - ./observability/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy_data:/var/lib/alloy/data
+    depends_on: [loki]
+    restart: unless-stopped
+    networks: [network-tcg]
+
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.52.1
+    container_name: torneotcg-cadvisor
+    privileged: true
+    devices:
+      - /dev/kmsg
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker:/var/lib/docker:ro
+      - /dev/disk:/dev/disk:ro
+    restart: unless-stopped
+    networks: [network-tcg]
+
+  node-exporter:
+    image: prom/node-exporter:v1.9.1
+    container_name: torneotcg-node-exporter
+    command: ["--path.rootfs=/host"]
+    volumes:
+      - /:/host:ro,rslave
+    restart: unless-stopped
+    networks: [network-tcg]
+
+  pushgateway:
+    image: prom/pushgateway:v1.11.1
+    container_name: torneotcg-pushgateway
+    ports: ["9091:9091"]
+    restart: unless-stopped
+    networks: [network-tcg]
+
 networks:
   network-tcg:
     driver: bridge
 volumes:
   mysql_data:
+  prometheus_data:
+  grafana_data:
+  loki_data:
+  alloy_data:
