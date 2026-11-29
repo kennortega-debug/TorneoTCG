@@ -1,0 +1,42 @@
+prometheus:
+  prometheusSpec:
+    retention: 7d
+    podMonitorSelectorNilUsesHelmValues: false
+    serviceMonitorSelectorNilUsesHelmValues: false
+    additionalScrapeConfigs:
+      - job_name: torneotcg-spring
+        metrics_path: /actuator/prometheus
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names: [torneotcg]
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_label_observability]
+            action: keep
+            regex: spring
+          - source_labels: [__meta_kubernetes_pod_ip]
+            target_label: __address__
+            replacement: $1:8080
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+          - source_labels: [__meta_kubernetes_pod_label_app]
+            target_label: application
+
+grafana:
+  enabled: true
+  admin:
+    existingSecret: torneotcg-grafana
+    userKey: admin-user
+    passwordKey: admin-password
+  defaultDashboardsEnabled: true
+
+alertmanager:
+  enabled: true
+  alertmanagerSpec:
+    retention: 120h
+
+kubeStateMetrics:
+  enabled: true
+
+nodeExporter:
+  enabled: true
