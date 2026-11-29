@@ -81,7 +81,7 @@ El workflow de AWS publica imágenes versionadas por SHA en Amazon ECR. La auten
 
 El despliegue real en Amazon EKS se ejecuta manualmente desde la rama `feature/ep3-observability` mediante el job `deploy-aws-eks`. Este job depende del pipeline de pruebas, SonarQube Quality Gate, auditoría de políticas, construcción Docker y escaneo Trivy. No se ejecuta en Pull Requests ni modifica `main`.
 
-La autenticación utiliza GitHub Actions OIDC para asumir un rol IAM temporal. Se requieren las variables `AWS_REGION` y `EKS_CLUSTER_NAME), y los secretos `AWS_ROLE_ARN`, `MYSQL_ROOT_PASSWORD` y `GRAFANA_ADMIN_PASSWORD`. No se almacenan access keys ni kubeconfig estáticos.
+La autenticación utiliza GitHub Actions OIDC para asumir un rol IAM temporal. Se requieren las variables `AWS_REGION` y `EKS_CLUSTER_NAME`, y los secretos `AWS_ROLE_ARN`, `MYSQL_ROOT_PASSWORD` y `GRAFANA_ADMIN_PASSWORD`. No se almacenan access keys ni kubeconfig estáticos.
 
 El job crea los repositorios ECR si no existen, construye y escanea las cinco imágenes y las publica con el SHA inmutable del commit. Después ejecuta `aws eks update-kubeconfig`, crea secretos Kubernetes, instala `kube-prometheus-stack` con Helm y aplica los manifiestos. Los nodos EKS necesitan permiso IAM de lectura ECR y el rol de GitHub Actions debe estar autorizado mediante EKS Access Entries.
 
