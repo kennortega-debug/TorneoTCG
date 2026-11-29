@@ -99,6 +99,8 @@ spec:
         app: eureka-server
         observability: spring
     spec:
+      imagePullSecrets:
+        - name: ghcr-pull-secret
       containers:
         - name: eureka-server
           image: ghcr.io/kennortega-debug/torneotcg-eureka-server:latest
@@ -161,6 +163,8 @@ spec:
         app: jugador-service
         observability: spring
     spec:
+      imagePullSecrets:
+        - name: ghcr-pull-secret
       containers:
         - name: jugador-service
           image: ghcr.io/kennortega-debug/torneotcg-jugador-service:latest
@@ -234,6 +238,8 @@ spec:
         app: recinto-service
         observability: spring
     spec:
+      imagePullSecrets:
+        - name: ghcr-pull-secret
       containers:
         - name: recinto-service
           image: ghcr.io/kennortega-debug/torneotcg-recinto-service:latest
@@ -307,6 +313,8 @@ spec:
         app: torneos-service
         observability: spring
     spec:
+      imagePullSecrets:
+        - name: ghcr-pull-secret
       containers:
         - name: torneos-service
           image: ghcr.io/kennortega-debug/torneotcg-torneos-service:latest
@@ -381,6 +389,8 @@ spec:
         app: api-gateway
         observability: spring
     spec:
+      imagePullSecrets:
+        - name: ghcr-pull-secret
       containers:
         - name: api-gateway
           image: ghcr.io/kennortega-debug/torneotcg-api-gateway:latest
