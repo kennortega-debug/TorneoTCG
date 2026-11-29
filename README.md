@@ -177,3 +177,8 @@ La pila local está pensada para laboratorio. No exponer Prometheus, Loki, Pushg
 Consultar [k8s/README.md](k8s/README.md). Para activar el despliegue remoto desde GitHub Actions se deben configurar los secretos `KUBE_CONFIG` (kubeconfig codificado en Base64), `MYSQL_ROOT_PASSWORD` y `GRAFANA_ADMIN_PASSWORD`. Las imágenes GHCR deben ser accesibles desde el clúster; para un clúster privado se debe crear un imagePullSecret.
 
 Sin `KUBE_CONFIG`, el workflow ejecuta la validación y el despliegue simulado con Docker Compose, pero omite el despliegue remoto. La existencia de manifiestos no equivale a un clúster cloud ya aprovisionado.
+
+
+### Validación adicional EV3
+
+En Pull Requests se ejecutan también SonarQube Quality Gate y un despliegue efímero de la pila completa Docker Compose. El smoke test comprueba Gateway, Prometheus, Grafana, Loki, Pushgateway y que Prometheus detecte los cinco servicios Spring. El job `Auditoría de políticas CI/CD` verifica la presencia de los gates y prueba que una copia del workflow con el bloqueo Trivy debilitado sea rechazada. El despliegue Kubernetes automatizado requiere `KUBE_CONFIG`, `MYSQL_ROOT_PASSWORD`, `GRAFANA_ADMIN_PASSWORD`, `GHCR_PULL_USERNAME` y `GHCR_PULL_TOKEN` (con permiso `read:packages`).
