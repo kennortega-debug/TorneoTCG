@@ -97,11 +97,8 @@ management:
     health:
       probes:
         enabled: true
-
-management:
+    prometheus:
+      access: unrestricted
   metrics:
     tags:
       application: ${spring.application.name}
-  endpoint:
-    prometheus:
-      access: unrestricted
