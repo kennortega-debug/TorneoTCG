@@ -55,3 +55,20 @@ Dependabot mantiene actualizados los POM de los cinco módulos, las imágenes ba
 - Logs del job de despliegue: resultado de `docker compose ps` y healthcheck del Gateway.
 - Pestaña **Insights / Dependency graph**: actualizaciones de Dependabot.
 - SHA de la imagen: corresponde al commit desplegado.
+
+ 
+## Observabilidad y métricas (EV3)
+
+Docker Compose incorpora Prometheus, Grafana, Loki, Grafana Alloy, cAdvisor, Node Exporter y Pushgateway. Los cinco servicios Spring exponen Micrometer en `/actuator/prometheus`; Actuator debe permanecer accesible solo desde la red interna de monitoreo.
+
+JaCoCo genera `target/site/jacoco/jacoco.xml` en cada módulo. GitHub Actions publica esos reportes como artefactos, los descarga en el job de integración y calcula `torneotcg_test_coverage_percent`. Tras el despliegue simulado publica también `torneotcg_deployment_duration_seconds` en Pushgateway. Prometheus recolecta ambas métricas y Grafana las presenta junto con CPU, memoria, disponibilidad, errores HTTP 5xx y logs consultados desde Loki.
+
+Alloy utiliza la API local de Docker para descubrir contenedores y enviar sus logs a Loki. cAdvisor obtiene métricas por contenedor y Node Exporter aporta métricas del host (especialmente útil en Linux).
+
+## Kubernetes y cumplimiento
+
+Los manifiestos se encuentran en `k8s/`. Incluyen probes de readiness/liveness, límites de recursos, MySQL con PVC, servicio LoadBalancer para API Gateway y endpoints Prometheus. `k8s/observability/values.yaml` configura kube-prometheus-stack; `torneotcg-alerts.yaml` define alertas de disponibilidad y errores HTTP.
+
+El workflow publica imágenes versionadas por SHA en GHCR. Si se configuran `KUBE_CONFIG`, `MYSQL_ROOT_PASSWORD` y `GRAFANA_ADMIN_PASSWORD` como secretos del repositorio, aplica los manifiestos, instala kube-prometheus-stack y espera los rollouts. Si no existe kubeconfig, el despliegue cloud se omite expresamente y se mantiene el despliegue Compose efímero.
+
+Para proteger calidad y seguridad, Maven, SonarQube Quality Gate y Trivy continúan siendo gates obligatorios: un fallo impide las etapas dependientes. Los secretos de producción se inyectan desde GitHub Actions/Kubernetes y no se almacenan en el repositorio.
