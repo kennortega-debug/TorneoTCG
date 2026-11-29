@@ -172,13 +172,12 @@ Se agregó una pila de observabilidad para desarrollo y una base de despliegue K
 
 La pila local está pensada para laboratorio. No exponer Prometheus, Loki, Pushgateway ni Actuator a Internet sin autenticación, TLS y controles de red.
 
-### Despliegue Kubernetes
+### Despliegue Kubernetes en Amazon EKS
 
-Consultar [k8s/README.md](k8s/README.md). Para activar el despliegue remoto desde GitHub Actions se deben configurar los secretos `KUBE_CONFIG` (kubeconfig codificado en Base64), `MYSQL_ROOT_PASSWORD` y `GRAFANA_ADMIN_PASSWORD`. Las imágenes GHCR deben ser accesibles desde el clúster; para un clúster privado se debe crear un imagePullSecret.
+El repositorio incluye manifiestos Kubernetes y un job de GitHub Actions para desplegar los microservicios en Amazon EKS. El despliegue remoto se ejecuta manualmente desde `feature/ep3-observability`, después de superar pruebas Maven, SonarQube Quality Gate, auditoría de políticas y escaneo Trivy.
 
-Sin `KUBE_CONFIG`, el workflow ejecuta la validación y el despliegue simulado con Docker Compose, pero omite el despliegue remoto. La existencia de manifiestos no equivale a un clúster cloud ya aprovisionado.
+Configurar las variables `AWS_REGION` y `EKS_CLUSTER_NAME), además de los secretos `AWS_ROLE_ARN`, `MYSQL_ROOT_PASSWORD` y `GRAFANA_ADMIN_PASSWORD`. GitHub Actions se autentica con AWS mediante OIDC y credenciales temporales; no se necesita guardar access keys ni kubeconfig en GitHub.
 
+El pipeline crea repositorios ECR, publica imágenes inmutables con el SHA del commit, actualiza el contexto de kubectl con AWS CLI, instala Prometheus/Grafana con Helm y aplica los manifiestos Kubernetes. El clúster EKS, sus nodos, el proveedor OIDC, el rol IAM y el acceso Kubernetes deben estar preparados previamente.
 
-### Validación adicional EV3
-
-En Pull Requests se ejecutan también SonarQube Quality Gate y un despliegue efímero de la pila completa Docker Compose. El smoke test comprueba Gateway, Prometheus, Grafana, Loki, Pushgateway y que Prometheus detecte los cinco servicios Spring. El job `Auditoría de políticas CI/CD` verifica la presencia de los gates y prueba que una copia del workflow con el bloqueo Trivy debilitado sea rechazada. El despliegue Kubernetes automatizado requiere `KUBE_CONFIG`, `MYSQL_ROOT_PASSWORD`, `GRAFANA_ADMIN_PASSWORD`, `GHCR_PULL_USERNAME` y `GHCR_PULL_TOKEN` (con permiso `read:packages`).
+Consulta [k8s/README.md](k8s/README.md) para la configuración de IAM/OIDC, permisos EKS, costos y ejecución del despliegue. La presencia de estos archivos no implica que el clúster esté aprovisionado ni que el despliegue se haya ejecutado con éxito.
