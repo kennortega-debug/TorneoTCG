@@ -1,62 +1,85 @@
-# Despliegue Kubernetes TorneoTCG
+# Despliegue Kubernetes TorneoTCG en Amazon EKS
 
-Los manifiestos despliegan MySQL con volumen persistente, Eureka, los tres microservicios de dominio y API Gateway. Los pods Spring exponen Actuator Prometheus y tienen probes de readiness/liveness y límites de CPU/memoria.
+Este proyecto despliega MySQL con volumen persistente, Eureka, los tres microservicios de dominio y API Gateway en Amazon EKS. Prometheus Operator/Grafana se instala con Helm.
 
-## Requisitos
+## Requisitos AWS
 
-- Clúster Kubernetes accesible mediante kubectl (por ejemplo, AKS, EKS o GKE).
-- Permiso para descargar las imágenes GHCR del repositorio.
-- En GitHub Actions: secretos `KUBE_CONFIG`, `MYSQL_ROOT_PASSWORD`, `GRAFANA_ADMIN_PASSWORD`, `GHCR_PULL_USERNAME` y `GHCR_PULL_TOKEN`.
-- Helm 3.
-- Secretos creados fuera del repositorio.
+- Cuenta AWS con permisos para crear/administrar EKS, ECR, IAM, VPC y recursos asociados.
+- Clúster EKS ya creado y con nodos administrados (o capacidad de cómputo equivalente).
+- El rol de los nodos EKS debe incluir `AmazonEC2ContainerRegistryReadOnly` para descargar imágenes privadas de ECR.
+- El rol IAM asumido por GitHub Actions debe estar autorizado en el clúster mediante un EKS Access Entry, con permisos Kubernetes suficientes para el namespace `torneotcg` y `monitoring`. Para el primer laboratorio puede asignarse temporalmente `AmazonEKSClusterAdminPolicy`; después conviene reducir privilegios.
+- Helm 3, kubectl y AWS CLI (el workflow instala/configura lo necesario en el runner).
 
-## Preparar secretos
+## Configuración GitHub Actions
 
-No guardar credenciales en YAML ni en Git. Crear los secretos en el clúster:
+En **Settings → Secrets and variables → Actions** configurar:
+
+**Variables**
+- `AWS_REGION`: región AWS donde se creó EKS, por ejemplo `us-east-1`.
+- `EKS_CLUSTER_NAME`: nombre exacto del clúster.
+
+**Secrets**
+- `AWS_ROLE_ARN`: ARN del rol IAM que GitHub Actions asumirá mediante OIDC.
+- `MYSQL_ROOT_PASSWORD`: contraseña robusta de MySQL.
+- `GRAFANA_ADMIN_PASSWORD`: contraseña robusta de Grafana.
+
+No se deben crear ni almacenar `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` ni kubeconfig estáticos en GitHub. La autenticación del pipeline utiliza tokens OIDC temporales.
+
+### Relación de confianza OIDC
+
+Crear un proveedor de identidad IAM con:
+- URL: `https://token.actions.githubusercontent.com`
+- Audience: `sts.amazonaws.com`
+
+En la política de confianza del rol restringir `sub` a:
+```text
+repo:kennortega-debug/TorneoTCG:ref:refs/heads/feature/ep3-observability
+```
+y `aud` a `sts.amazonaws.com`. No usar comodines que permitan asumir el rol desde cualquier repositorio o rama.
+
+El rol requiere, como mínimo, permisos limitados para:
+- ECR: describir/crear repositorios, obtener token y subir capas/imágenes.
+- EKS: describir el clúster.
+- La autorización Kubernetes se configura por separado mediante EKS Access Entries.
+
+## Ejecutar el despliegue
+
+1. Crear el clúster EKS y sus nodos en AWS. Verificar costos de control plane, EC2, volúmenes, balanceadores, NAT Gateway y transferencia.
+2. Crear el proveedor OIDC y el rol IAM con la política de confianza anterior.
+3. Agregar el rol al clúster EKS mediante **EKS → Access entries** y asignar permisos Kubernetes.
+4. Configurar las dos variables y tres secretos en GitHub.
+5. Abrir **Actions → CI/CD - TorneoTCG → Run workflow**.
+6. Seleccionar la rama `feature/ep3-observability` y ejecutar manualmente.
+7. El workflow ejecuta pruebas, SonarQube, auditoría de políticas y escaneo Trivy antes de asumir el rol AWS.
+8. El pipeline crea los repositorios ECR si no existen, publica cinco imágenes con tag inmutable SHA, actualiza kubeconfig con AWS CLI, instala kube-prometheus-stack y aplica los manifiestos.
+
+El despliegue remoto está limitado deliberadamente a la ejecución manual desde `feature/ep3-observability`. No se ejecuta desde PR ni desde `main`.
+
+## Manifiestos e imágenes
+
+`k8s/torneotcg.yaml` utiliza variables sustituidas por `envsubst` durante el workflow:
+- `AWS_ACCOUNT_ID`
+- `AWS_REGION`
+- `GITHUB_SHA`
+
+Los cinco Deployments utilizan imágenes ECR versionadas por SHA. Los nodos EKS descargan imágenes usando su rol IAM; no se necesita `imagePullSecret` de GHCR.
+
+## Persistencia, exposición y monitoreo
+
+- MySQL utiliza StatefulSet y PVC de 10 GiB. Verificar que exista una StorageClass predeterminada compatible con EBS CSI.
+- API Gateway utiliza un Service tipo LoadBalancer; AWS aprovisionará un balanceador y generará costos.
+- Prometheus/Grafana se instala en el namespace `monitoring`; las alertas se aplican desde `k8s/observability/torneotcg-alerts.yaml`.
+- Antes de usarlo en producción, configurar TLS, dominio, políticas de red, copias de seguridad, cifrado y controles de acceso. No exponer dashboards, Prometheus o Actuator públicamente.
+
+## Diagnóstico
 
 ```bash
-kubectl create namespace torneotcg
-kubectl -n torneotcg create secret generic torneotcg-secrets \
-  --from-literal=mysql-root-password='CAMBIAR_POR_UNA_CLAVE_SEGURA'
-
-kubectl create namespace monitoring
-kubectl -n monitoring create secret generic torneotcg-grafana \
-  --from-literal=admin-user=admin \
-  --from-literal=admin-password='CAMBIAR_POR_UNA_CLAVE_SEGURA'
+aws eks update-kubeconfig --region <AWS_REGION> --name <EKS_CLUSTER_NAME>
+kubectl get nodes
+kubectl -n torneotcg get pods,services,pvc
+kubectl -n monitoring get pods
+kubectl -n torneotcg describe pod <POD>
+kubectl -n torneotcg logs deployment/<MICROSERVICIO>
 ```
 
-El workflow crea `ghcr-pull-secret` automáticamente usando `GHCR_PULL_USERNAME` y `GHCR_PULL_TOKEN` (token con permiso `read:packages`). Los cinco Deployments referencian ese secreto. No se cambia automáticamente la visibilidad de los paquetes.
-
-## Instalar monitoreo
-
-```bash
-helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
-helm repo update
-helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack \
-  --namespace monitoring --create-namespace \
-  -f k8s/observability/values.yaml
-```
-
-Aplicar alertas y servicios:
-
-```bash
-kubectl apply -f k8s/torneotcg.yaml
-kubectl apply -f k8s/observability/torneotcg-alerts.yaml
-```
-
-El Service de API Gateway usa LoadBalancer; el proveedor cloud asignará una IP o hostname público. Configurar TLS e Ingress antes de exponerlo en producción.
-
-## Imágenes
-
-Las imágenes se publican en GHCR con tags SHA por el pipeline. Para actualizar a un commit concreto:
-
-```bash
-kubectl -n torneotcg set image deployment/api-gateway api-gateway=ghcr.io/kennortega-debug/torneotcg-api-gateway:COMMIT_SHA
-kubectl -n torneotcg set image deployment/eureka-server eureka-server=ghcr.io/kennortega-debug/torneotcg-eureka-server:COMMIT_SHA
-kubectl -n torneotcg set image deployment/jugador-service jugador-service=ghcr.io/kennortega-debug/torneotcg-jugador-service:COMMIT_SHA
-kubectl -n torneotcg set image deployment/recinto-service recinto-service=ghcr.io/kennortega-debug/torneotcg-recinto-service:COMMIT_SHA
-kubectl -n torneotcg set image deployment/torneos-service torneos-service=ghcr.io/kennortega-debug/torneotcg-torneos-service:COMMIT_SHA
-kubectl -n torneotcg rollout status deployment --timeout=5m
-```
-
-El workflow solo realizará el despliegue remoto cuando estén configurados los cinco secretos indicados en Requisitos. La ejecución de la EV3 no debe confundirse con el despliegue local/efímero de Docker Compose.
+La existencia de los manifiestos y del workflow no significa que el clúster cloud esté creado ni que el despliegue se haya completado. La evidencia de despliegue real será una ejecución exitosa del job **Despliegue real en Amazon EKS** y los recursos Running/Ready en el clúster.
