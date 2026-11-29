@@ -99,11 +99,9 @@ spec:
         app: eureka-server
         observability: spring
     spec:
-      imagePullSecrets:
-        - name: ghcr-pull-secret
       containers:
         - name: eureka-server
-          image: ghcr.io/kennortega-debug/torneotcg-eureka-server:latest
+          image: ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/torneotcg-eureka-server:${GITHUB_SHA}
           ports:
             - name: http
               containerPort: 8761
@@ -163,11 +161,9 @@ spec:
         app: jugador-service
         observability: spring
     spec:
-      imagePullSecrets:
-        - name: ghcr-pull-secret
       containers:
         - name: jugador-service
-          image: ghcr.io/kennortega-debug/torneotcg-jugador-service:latest
+          image: ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/torneotcg-jugador-service:${GITHUB_SHA}
           ports:
             - name: http
               containerPort: 8082
@@ -238,11 +234,9 @@ spec:
         app: recinto-service
         observability: spring
     spec:
-      imagePullSecrets:
-        - name: ghcr-pull-secret
       containers:
         - name: recinto-service
-          image: ghcr.io/kennortega-debug/torneotcg-recinto-service:latest
+          image: ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/torneotcg-recinto-service:${GITHUB_SHA}
           ports:
             - name: http
               containerPort: 8081
@@ -313,11 +307,9 @@ spec:
         app: torneos-service
         observability: spring
     spec:
-      imagePullSecrets:
-        - name: ghcr-pull-secret
       containers:
         - name: torneos-service
-          image: ghcr.io/kennortega-debug/torneotcg-torneos-service:latest
+          image: ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/torneotcg-torneos-service:${GITHUB_SHA}
           ports:
             - name: http
               containerPort: 8083
@@ -389,11 +381,9 @@ spec:
         app: api-gateway
         observability: spring
     spec:
-      imagePullSecrets:
-        - name: ghcr-pull-secret
       containers:
         - name: api-gateway
-          image: ghcr.io/kennortega-debug/torneotcg-api-gateway:latest
+          image: ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/torneotcg-api-gateway:${GITHUB_SHA}
           ports:
             - name: http
               containerPort: 8080
