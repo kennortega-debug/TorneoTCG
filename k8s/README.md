@@ -6,7 +6,7 @@ Este proyecto despliega MySQL con volumen persistente, Eureka, los tres microser
 
 - Cuenta AWS con permisos para crear/administrar EKS, ECR, IAM, VPC y recursos asociados.
 - Clúster EKS ya creado y con nodos administrados (o capacidad de cómputo equivalente).
-- El rol de los nodos EKS debe incluir `AmazonEC2ContainerRegistryReadOnly` para descargar imágenes privadas de ECR.
+- El rol IAM de los nodos EKS debe incluir `AmazonEC2ContainerRegistryReadOnly` para descargar imágenes privadas de ECR. También debe existir una StorageClass predeterminada con EBS CSI para el PVC de MySQL.
 - El rol IAM asumido por GitHub Actions debe estar autorizado en el clúster mediante un EKS Access Entry, con permisos Kubernetes suficientes para el namespace `torneotcg` y `monitoring`. Para el primer laboratorio puede asignarse temporalmente `AmazonEKSClusterAdminPolicy`; después conviene reducir privilegios.
 - Helm 3, kubectl y AWS CLI (el workflow instala/configura lo necesario en el runner).
 
@@ -37,9 +37,9 @@ repo:kennortega-debug/TorneoTCG:ref:refs/heads/feature/ep3-observability
 ```
 y `aud` a `sts.amazonaws.com`. No usar comodines que permitan asumir el rol desde cualquier repositorio o rama.
 
-El rol requiere, como mínimo, permisos limitados para:
-- ECR: describir/crear repositorios, obtener token y subir capas/imágenes.
-- EKS: describir el clúster.
+El rol requiere, como mínimo, una política IAM limitada con:
+- `ecr:DescribeRepositories`, `ecr:CreateRepository`, `ecr:GetAuthorizationToken`, `ecr:BatchCheckLayerAvailability`, `ecr:InitiateLayerUpload`, `ecr:UploadLayerPart`, `ecr:CompleteLayerUpload`, `ecr:PutImage`.
+- `eks:DescribeCluster` para el clúster objetivo.
 - La autorización Kubernetes se configura por separado mediante EKS Access Entries.
 
 ## Ejecutar el despliegue
