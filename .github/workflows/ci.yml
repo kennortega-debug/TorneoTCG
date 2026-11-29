@@ -30,7 +30,7 @@ jobs:
           - torneos-service
     steps:
       - name: Descargar código
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
       - name: Configurar Java 21
         uses: actions/setup-java@v4
         with:
@@ -80,7 +80,7 @@ jobs:
           SONAR_ES_BOOTSTRAP_CHECKS_DISABLE: "true"
     steps:
       - name: Descargar código
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
       - name: Configurar Java 21
         uses: actions/setup-java@v4
         with:
@@ -135,20 +135,26 @@ jobs:
       IMAGE_TAG: ${{ github.sha }}
     steps:
       - name: Descargar código
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
       - name: Validar Docker Compose
         run: docker compose config --quiet
         env:
           MYSQL_ROOT_PASSWORD: local-ci-validation-only
           GRAFANA_ADMIN_PASSWORD: local-ci-validation-only
       - name: Generar credenciales efímeras
+        shell: bash
         run: |
-          echo "MYSQL_ROOT_PASSWORD=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
-          echo "GRAFANA_ADMIN_PASSWORD=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          set -euo pipefail
+          MYSQL_ROOT_PASSWORD="$(openssl rand -hex 32)"
+          GRAFANA_ADMIN_PASSWORD="$(openssl rand -hex 32)"
+          echo "::add-mask::$MYSQL_ROOT_PASSWORD"
+          echo "::add-mask::$GRAFANA_ADMIN_PASSWORD"
+          echo "MYSQL_ROOT_PASSWORD=$MYSQL_ROOT_PASSWORD" >> "$GITHUB_ENV"
+          echo "GRAFANA_ADMIN_PASSWORD=$GRAFANA_ADMIN_PASSWORD" >> "$GITHUB_ENV"
       - name: Construir imágenes Docker
         run: docker compose build --pull
       - name: Descargar reportes de cobertura
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v5
         with:
           pattern: jacoco-*
           path: coverage
@@ -272,7 +278,7 @@ jobs:
       GRAFANA_ADMIN_PASSWORD: ${{ secrets.GRAFANA_ADMIN_PASSWORD }}
     steps:
       - name: Descargar código
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
       - name: Informar configuración pendiente
         if: env.KUBE_CONFIG == '' || env.MYSQL_ROOT_PASSWORD == '' || env.GRAFANA_ADMIN_PASSWORD == ''
         run: echo "::notice::Despliegue remoto omitido. Configure KUBE_CONFIG, MYSQL_ROOT_PASSWORD y GRAFANA_ADMIN_PASSWORD en GitHub Actions Secrets."
