@@ -23,7 +23,7 @@ FROM eclipse-temurin:21-jre
 RUN apt-get update \
     && apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends curl ca-certificates \
-    && dpkg-query -W -f='${Package} ${Version}\\n' libc-bin libc6 libc-gconv-modules-extra locales \
+    && dpkg-query -W -f='${Package} ${Version}\n' libc-bin libc6 libc-gconv-modules-extra locales \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system --gid 10001 app \
     && useradd --system --uid 10001 --gid app --home-dir /app app
