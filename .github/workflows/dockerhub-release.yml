@@ -50,10 +50,10 @@ jobs:
         env:
           SERVICE: ${{ matrix.service }}
         run: |
-          docker buildx build --pull --load \\
-            --cache-from type=gha,scope=torneotcg-${SERVICE} \\
-            --cache-to type=gha,mode=max,scope=torneotcg-${SERVICE} \\
-            --tag "torneotcg-${SERVICE}:${GITHUB_SHA}" "./${SERVICE}"
+          docker buildx build --pull --load \
+            --cache-from type=gha,scope=torneotcg-${SERVICE} \
+            --cache-to type=gha,mode=max,scope=torneotcg-${SERVICE} \
+            "./${SERVICE}"
       - name: Verify image metadata
         run: docker image inspect "torneotcg-${{ matrix.service }}:${{ github.sha }}" --format '{{.Id}}'
 
