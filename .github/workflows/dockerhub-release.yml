@@ -37,6 +37,7 @@ jobs:
     name: Build and test ${{ matrix.service }} inside Docker
     needs: security
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       max-parallel: 1
@@ -70,7 +71,7 @@ jobs:
       - uses: actions/checkout@v5
       - name: Start integration environment
         run: |
-          docker compose build --parallel 1 --pull
+          docker compose --parallel 1 build --pull
           docker compose up -d --wait --wait-timeout 360
       - name: Run acceptance suite
         run: bash scripts/acceptance-tests.sh
