@@ -22,6 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         service:
           - api-gateway
@@ -182,7 +183,7 @@ jobs:
           echo "MYSQL_ROOT_PASSWORD=$MYSQL_ROOT_PASSWORD" >> "$GITHUB_ENV"
           echo "GRAFANA_ADMIN_PASSWORD=$GRAFANA_ADMIN_PASSWORD" >> "$GITHUB_ENV"
       - name: Construir imágenes Docker
-        run: docker compose build --pull
+        run: docker compose build --parallel 1 --pull
       - name: Descargar reportes de cobertura
         uses: actions/download-artifact@v5
         with:
