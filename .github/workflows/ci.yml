@@ -307,6 +307,7 @@ jobs:
       AWS_ROLE_ARN: ${{ secrets.AWS_ROLE_ARN }}
       MYSQL_ROOT_PASSWORD: ${{ secrets.MYSQL_ROOT_PASSWORD }}
       GRAFANA_ADMIN_PASSWORD: ${{ secrets.GRAFANA_ADMIN_PASSWORD }}
+      CLOUDWATCH_AGENT_ROLE_ARN: ${{ secrets.CLOUDWATCH_AGENT_ROLE_ARN }}
     steps:
       - name: Descargar código
         uses: actions/checkout@v5
@@ -315,7 +316,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for name in AWS_REGION EKS_CLUSTER_NAME AWS_ROLE_ARN MYSQL_ROOT_PASSWORD GRAFANA_ADMIN_PASSWORD; do
+          for name in AWS_REGION EKS_CLUSTER_NAME AWS_ROLE_ARN MYSQL_ROOT_PASSWORD GRAFANA_ADMIN_PASSWORD CLOUDWATCH_AGENT_ROLE_ARN; do
             if [ -z "${!name:-}" ]; then
               echo "::error::Falta configurar ${name} en GitHub Actions."
               exit 1
@@ -436,11 +437,31 @@ jobs:
           aws eks update-kubeconfig --region "$AWS_REGION" --name "$EKS_CLUSTER_NAME"
           kubectl cluster-info
 
+      - name: Instalar Metrics Server, Istio y CloudWatch Observability
+        shell: bash
+        run: |
+          set -euo pipefail
+          helm repo add metrics-server https://kubernetes-sigs.github.io/metrics-server/
+          helm repo update
+          helm upgrade --install metrics-server metrics-server/metrics-server --namespace kube-system --version 3.12.2 --wait --timeout 5m
+          curl -fsSL https://istio.io/downloadIstio | ISTIO_VERSION=1.27.3 sh -
+          echo "$PWD/istio-1.27.3/bin" >> "$GITHUB_PATH"
+          istioctl install --set profile=default -y
+          if ! aws eks describe-addon --cluster-name "$EKS_CLUSTER_NAME" --addon-name eks-pod-identity-agent >/dev/null 2>&1; then
+            aws eks create-addon --cluster-name "$EKS_CLUSTER_NAME" --addon-name eks-pod-identity-agent --resolve-conflicts OVERWRITE
+            aws eks wait addon-active --cluster-name "$EKS_CLUSTER_NAME" --addon-name eks-pod-identity-agent
+          fi
+          if aws eks describe-addon --cluster-name "$EKS_CLUSTER_NAME" --addon-name amazon-cloudwatch-observability >/dev/null 2>&1; then
+            aws eks update-addon --cluster-name "$EKS_CLUSTER_NAME" --addon-name amazon-cloudwatch-observability --pod-identity-associations "serviceAccount=cloudwatch-agent,roleArn=$CLOUDWATCH_AGENT_ROLE_ARN" --resolve-conflicts OVERWRITE
+          else
+            aws eks create-addon --cluster-name "$EKS_CLUSTER_NAME" --addon-name amazon-cloudwatch-observability --pod-identity-associations "serviceAccount=cloudwatch-agent,roleArn=$CLOUDWATCH_AGENT_ROLE_ARN" --resolve-conflicts OVERWRITE
+          fi
+          aws eks wait addon-active --cluster-name "$EKS_CLUSTER_NAME" --addon-name amazon-cloudwatch-observability
       - name: Configurar secretos de Kubernetes
         shell: bash
         run: |
           set -euo pipefail
-          kubectl create namespace torneotcg --dry-run=client -o yaml | kubectl apply -f -
+          kubectl apply -f k8s/istio/namespace-labels.yaml
           kubectl create secret generic torneotcg-secrets -n torneotcg \
             --from-literal=mysql-root-password="$MYSQL_ROOT_PASSWORD" \
             --dry-run=client -o yaml | kubectl apply -f -
@@ -459,6 +480,7 @@ jobs:
           helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack \
             --namespace monitoring -f k8s/observability/values.yaml --wait --timeout 15m
           envsubst '${AWS_ACCOUNT_ID} ${AWS_REGION} ${GITHUB_SHA}' < k8s/torneotcg.yaml | kubectl apply -f -
+          kubectl apply -f k8s/istio/
           kubectl apply -f k8s/observability/torneotcg-alerts.yaml
           for service in api-gateway eureka-server jugador-service recinto-service torneos-service; do
             kubectl -n torneotcg rollout status "deployment/$service" --timeout=5m
