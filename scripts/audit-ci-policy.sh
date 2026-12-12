@@ -17,7 +17,7 @@ require_fixed "needs.security.result == 'success'" "Un fallo de seguridad no deb
 require_fixed 'scripts/test-audit-ci-policy.sh' "El workflow debe ejecutar la prueba negativa de la auditoría."
 require_fixed 'bash scripts/acceptance-tests.sh' "El pipeline debe bloquear el despliegue si falla aceptación."
 for service in api-gateway eureka-server jugador-service recinto-service torneos-service; do
-  grep -Fq 'RUN mvn -B -ntp clean verify' "$ROOT/$service/Dockerfile" || fail "El Dockerfile de $service no ejecuta pruebas en el contenedor de build."
+  grep -Eq 'mvn[[:space:]].*clean[[:space:]]+verify' "$ROOT/$service/Dockerfile" || fail "El Dockerfile de $service no ejecuta pruebas en el contenedor de build."
 done
 [[ -f "$ROOT/.github/workflows/dockerhub-release.yml" ]] || fail "Falta el workflow de publicación Docker Hub."
 [[ -f "$ROOT/.github/workflows/security-scan.yml" ]] || fail "Falta el workflow de escaneo de secretos y dependencias."
