@@ -162,6 +162,7 @@ jobs:
     name: Construcción, escaneo y despliegue Compose
     needs: [tests, security, policy-audit]
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     env:
       IMAGE_TAG: ${{ github.sha }}
     steps:
@@ -183,7 +184,7 @@ jobs:
           echo "MYSQL_ROOT_PASSWORD=$MYSQL_ROOT_PASSWORD" >> "$GITHUB_ENV"
           echo "GRAFANA_ADMIN_PASSWORD=$GRAFANA_ADMIN_PASSWORD" >> "$GITHUB_ENV"
       - name: Construir imágenes Docker
-        run: docker compose build --parallel 1 --pull
+        run: docker compose --parallel 1 build --pull
       - name: Descargar reportes de cobertura
         uses: actions/download-artifact@v5
         with:
