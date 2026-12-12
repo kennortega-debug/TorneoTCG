@@ -237,6 +237,7 @@ jobs:
             sleep 5
           done
           test "${targets%.*}" -ge 5
+          bash scripts/acceptance-tests.sh
           docker compose ps
       - name: Publicar cobertura y duración en Pushgateway
         if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
