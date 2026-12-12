@@ -83,3 +83,17 @@ kubectl -n torneotcg logs deployment/<MICROSERVICIO>
 ```
 
 La existencia de los manifiestos y del workflow no significa que el clúster cloud esté creado ni que el despliegue se haya completado. La evidencia de despliegue real será una ejecución exitosa del job **Despliegue real en Amazon EKS** y los recursos Running/Ready en el clúster.
+
+## Service mesh, autoscaling y CloudWatch
+
+Después de instalar el clúster y configurar permisos IAM, el workflow instala Istio, Metrics Server y el add-on administrado de CloudWatch Observability. Los manifiestos de Istio están en `k8s/istio/`: namespace con inyección, Gateway, VirtualService, PeerAuthentication mTLS y HPA. Revisión manual:
+
+```bash
+kubectl get pods -n torneotcg
+kubectl get gateway,virtualservice,peerauthentication,hpa -n torneotcg
+kubectl get pods -n amazon-cloudwatch
+istioctl proxy-status
+istioctl analyze -n torneotcg
+```
+
+Agregar `CLOUDWATCH_AGENT_ROLE_ARN` como GitHub Secret. El rol debe confiar en `pods.eks.amazonaws.com` y tener `CloudWatchAgentServerPolicy`; el workflow asocia ese rol al service account `cloudwatch-agent` mediante EKS Pod Identity. El rol OIDC de GitHub (`AWS_ROLE_ARN`) también debe tener permisos para instalar/actualizar los add-ons de EKS, gestionar ECR y aplicar los recursos Kubernetes. Limitar esos permisos en producción.
