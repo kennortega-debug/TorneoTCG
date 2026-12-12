@@ -196,3 +196,5 @@ Consulta [k8s/README.md](k8s/README.md) para la configuración de IAM/OIDC, perm
 ## Secretos para habilitar todos los despliegues
 
 Configurar `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`, `AWS_ROLE_ARN`, `CLOUDWATCH_AGENT_ROLE_ARN`, `MYSQL_ROOT_PASSWORD` y `GRAFANA_ADMIN_PASSWORD`; además las variables `AWS_REGION` y `EKS_CLUSTER_NAME`. No subir valores de secretos al repositorio.
+- Declaración de uso de IA y criterios académicos: `docs/DECLARACION_IA.md`.
+- Métricas Istio/Envoy integradas a Prometheus mediante `k8s/istio/telemetry.yaml`.
