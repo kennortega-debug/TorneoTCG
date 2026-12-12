@@ -1,8 +1,10 @@
+# syntax=docker/dockerfile:1.7
 FROM maven:3.9.9-eclipse-temurin-21 AS build
 WORKDIR /workspace
 COPY pom.xml .
 COPY src ./src
-RUN mvn -B -ntp clean verify
+RUN --mount=type=cache,id=torneotcg-maven,target=/root/.m2/repository,sharing=locked \
+    mvn -B -ntp -Dmaven.wagon.http.retryHandler.count=5 clean verify
 
 FROM eclipse-temurin:21-jre
 RUN apt-get update \
