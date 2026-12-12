@@ -45,6 +45,25 @@ jobs:
         service: [api-gateway, eureka-server, jugador-service, recinto-service, torneos-service]
     steps:
       - uses: actions/checkout@v5
+      - name: Descargar imagen BuildKit con reintentos
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="moby/buildkit:buildx-stable-1"
+          for attempt in 1 2 3 4 5 6; do
+            echo "Descargando $image (intento $attempt/6)."
+            if docker pull "$image"; then
+              echo "Imagen BuildKit disponible localmente."
+              exit 0
+            fi
+            if [ "$attempt" -eq 6 ]; then
+              echo "::error::No fue posible descargar $image después de 6 intentos."
+              exit 1
+            fi
+            delay=$((attempt * 10))
+            echo "Error transitorio al descargar BuildKit; nuevo intento en ${delay}s."
+            sleep "$delay"
+          done
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
       - name: Build image with persistent GitHub Actions cache
