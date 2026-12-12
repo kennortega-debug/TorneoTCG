@@ -1,0 +1,32 @@
+apiVersion: networking.istio.io/v1
+kind: Gateway
+metadata:
+  name: torneotcg-gateway
+  namespace: torneotcg
+spec:
+  selector:
+    istio: ingressgateway
+  servers:
+    - port:
+        number: 80
+        name: http
+        protocol: HTTP
+      hosts: ["*"]
+---
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: torneotcg
+  namespace: torneotcg
+spec:
+  hosts: ["*"]
+  gateways: [torneotcg-gateway]
+  http:
+    - match:
+        - uri:
+            prefix: /
+      route:
+        - destination:
+            host: api-gateway.torneotcg.svc.cluster.local
+            port:
+              number: 8080
