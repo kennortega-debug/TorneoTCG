@@ -181,3 +181,18 @@ Configurar las variables `AWS_REGION` y `EKS_CLUSTER_NAME), además de los secre
 El pipeline crea repositorios ECR, publica imágenes inmutables con el SHA del commit, actualiza el contexto de kubectl con AWS CLI, instala Prometheus/Grafana con Helm y aplica los manifiestos Kubernetes. El clúster EKS, sus nodos, el proveedor OIDC, el rol IAM y el acceso Kubernetes deben estar preparados previamente.
 
 Consulta [k8s/README.md](k8s/README.md) para la configuración de IAM/OIDC, permisos EKS, costos y ejecución del despliegue. La presencia de estos archivos no implica que el clúster esté aprovisionado ni que el despliegue se haya ejecutado con éxito.
+
+
+## Evaluación Final Transversal — controles agregados
+
+- `feature/*` y `hotfix/*` documentados en `docs/BUENAS_PRACTICAS.md`.
+- Cinco Dockerfiles ejecutan `mvn clean verify` durante la etapa de build, por lo que las pruebas unitarias se ejecutan dentro del contenedor de construcción.
+- `.github/workflows/dockerhub-release.yml` construye y valida las cinco imágenes; publica en Docker Hub solo después de que los jobs de contenedor y aceptación terminen correctamente. Requiere `DOCKERHUB_USERNAME` y `DOCKERHUB_TOKEN`.
+- `.github/workflows/security-scan.yml` ejecuta Gitleaks y Dependency Review.
+- `scripts/acceptance-tests.sh` comprueba salud del Gateway, registro Eureka y consultas GET de los dominios; forma parte del pipeline antes de publicar.
+- `k8s/istio/` contiene Gateway, VirtualService, mTLS estricto y HPA. `docs/ISTIO_CLOUDWATCH.md` documenta CloudWatch Container Insights para EKS.
+- `docs/GITHUB_PROTECTION.md` contiene las reglas administrativas que deben activarse en GitHub Settings. No se consideran activas hasta verificar el ruleset en el repositorio.
+
+## Secretos para habilitar todos los despliegues
+
+Configurar `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`, `AWS_ROLE_ARN`, `CLOUDWATCH_AGENT_ROLE_ARN`, `MYSQL_ROOT_PASSWORD` y `GRAFANA_ADMIN_PASSWORD`; además las variables `AWS_REGION` y `EKS_CLUSTER_NAME`. No subir valores de secretos al repositorio.
