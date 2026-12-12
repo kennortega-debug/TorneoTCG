@@ -41,3 +41,6 @@ Revisar CloudWatch → Container Insights → EKS Clusters para CPU, memoria, re
 - Secretos de base de datos y Grafana descritos en `k8s/README.md`.
 
 Nunca guardar credenciales, tokens ni kubeconfig en Git.
+## Métricas Istio en Prometheus
+
+`k8s/istio/telemetry.yaml` define PodMonitor para los sidecars Envoy del namespace `torneotcg` y para el Ingress Gateway en `istio-system`. El chart kube-prometheus-stack está configurado para descubrir PodMonitors; comprobar en Prometheus → Status → Targets que aparezcan `istio-sidecars` e `istio-ingressgateway` y en Grafana consultar métricas `istio_requests_total`.
