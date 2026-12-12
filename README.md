@@ -143,3 +143,58 @@ docker compose build
 docker compose logs -f
 docker compose ps
 ```
+
+ 
+## Evaluación Parcial 3 — Observabilidad y entornos reales
+
+Se agregó una pila de observabilidad para desarrollo y una base de despliegue Kubernetes:
+
+- **Métricas Spring Boot:** Micrometer Prometheus Registry en los cinco módulos y endpoint `/actuator/prometheus`.
+- **Prometheus:** recolecta disponibilidad, métricas JVM/HTTP, CPU y memoria de contenedores, y métricas publicadas por CI.
+- **Grafana:** dashboard provisionado `TorneoTCG - Observabilidad` con disponibilidad, CPU, memoria, tasa HTTP 5xx, cobertura JaCoCo y duración del despliegue.
+- **Logs centralizados:** Grafana Alloy descubre contenedores Docker y envía logs a Loki; Grafana consulta Loki como datasource.
+- **Cobertura:** JaCoCo genera reportes XML en los cinco módulos. GitHub Actions publica cobertura por módulo en Pushgateway.
+- **Trazabilidad:** CI registra duración del despliegue y publica imágenes en GHCR etiquetadas con el SHA del commit.
+- **Kubernetes:** manifiestos para MySQL persistente, Eureka, los tres servicios de dominio y API Gateway, con probes, recursos y endpoints de métricas. Se incluye configuración Helm para Prometheus Operator/Grafana y reglas de alertas.
+
+### Iniciar observabilidad local
+
+1. Copiar `.env.example` a `.env` y cambiar ambas contraseñas.
+2. Levantar el sistema completo:
+
+   ```bash
+   docker compose up -d --build --wait
+   ```
+
+3. Abrir Grafana en `http://localhost:3000` (admin y la contraseña `GRAFANA_ADMIN_PASSWORD`).
+4. Abrir Prometheus en `http://localhost:9090`.
+5. Consultar logs desde el datasource Loki en Grafana.
+
+La pila local está pensada para laboratorio. No exponer Prometheus, Loki, Pushgateway ni Actuator a Internet sin autenticación, TLS y controles de red.
+
+### Despliegue Kubernetes en Amazon EKS
+
+El repositorio incluye manifiestos Kubernetes y un job de GitHub Actions para desplegar los microservicios en Amazon EKS. El despliegue remoto se ejecuta manualmente desde `feature/ep3-observability`, después de superar pruebas Maven, SonarQube Quality Gate, auditoría de políticas y escaneo Trivy.
+
+Configurar las variables `AWS_REGION` y `EKS_CLUSTER_NAME), además de los secretos `AWS_ROLE_ARN`, `MYSQL_ROOT_PASSWORD` y `GRAFANA_ADMIN_PASSWORD`. GitHub Actions se autentica con AWS mediante OIDC y credenciales temporales; no se necesita guardar access keys ni kubeconfig en GitHub.
+
+El pipeline crea repositorios ECR, publica imágenes inmutables con el SHA del commit, actualiza el contexto de kubectl con AWS CLI, instala Prometheus/Grafana con Helm y aplica los manifiestos Kubernetes. El clúster EKS, sus nodos, el proveedor OIDC, el rol IAM y el acceso Kubernetes deben estar preparados previamente.
+
+Consulta [k8s/README.md](k8s/README.md) para la configuración de IAM/OIDC, permisos EKS, costos y ejecución del despliegue. La presencia de estos archivos no implica que el clúster esté aprovisionado ni que el despliegue se haya ejecutado con éxito.
+
+
+## Evaluación Final Transversal — controles agregados
+
+- `feature/*` y `hotfix/*` documentados en `docs/BUENAS_PRACTICAS.md`.
+- Cinco Dockerfiles ejecutan `mvn clean verify` durante la etapa de build, por lo que las pruebas unitarias se ejecutan dentro del contenedor de construcción.
+- `.github/workflows/dockerhub-release.yml` construye y valida las cinco imágenes; publica en Docker Hub solo después de que los jobs de contenedor y aceptación terminen correctamente. Requiere `DOCKERHUB_USERNAME` y `DOCKERHUB_TOKEN`.
+- `.github/workflows/security-scan.yml` ejecuta Gitleaks y Dependency Review.
+- `scripts/acceptance-tests.sh` comprueba salud del Gateway, registro Eureka y consultas GET de los dominios; forma parte del pipeline antes de publicar.
+- `k8s/istio/` contiene Gateway, VirtualService, mTLS estricto y HPA. `docs/ISTIO_CLOUDWATCH.md` documenta CloudWatch Container Insights para EKS.
+- `docs/GITHUB_PROTECTION.md` contiene las reglas administrativas que deben activarse en GitHub Settings. No se consideran activas hasta verificar el ruleset en el repositorio.
+
+## Secretos para habilitar todos los despliegues
+
+Configurar `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`, `AWS_ROLE_ARN`, `CLOUDWATCH_AGENT_ROLE_ARN`, `MYSQL_ROOT_PASSWORD` y `GRAFANA_ADMIN_PASSWORD`; además las variables `AWS_REGION` y `EKS_CLUSTER_NAME`. No subir valores de secretos al repositorio.
+- Declaración de uso de IA y criterios académicos: `docs/DECLARACION_IA.md`.
+- Métricas Istio/Envoy integradas a Prometheus mediante `k8s/istio/telemetry.yaml`.
