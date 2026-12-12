@@ -86,3 +86,13 @@ La autenticación utiliza GitHub Actions OIDC para asumir un rol IAM temporal. S
 El job crea los repositorios ECR si no existen, construye y escanea las cinco imágenes y las publica con el SHA inmutable del commit. Después ejecuta `aws eks update-kubeconfig`, crea secretos Kubernetes, instala `kube-prometheus-stack` con Helm y aplica los manifiestos. Los nodos EKS necesitan permiso IAM de lectura ECR y el rol de GitHub Actions debe estar autorizado mediante EKS Access Entries.
 
 El despliegue real requiere aprovisionar previamente el clúster EKS, nodos, red y proveedor OIDC/rol IAM. La ejecución manual del workflow no crea la infraestructura EKS y no demuestra un despliegue exitoso hasta que el job termine correctamente. Revisar `k8s/README.md` para el procedimiento y permisos.
+
+
+## Controles EFT
+
+- Cada Dockerfile ejecuta `mvn clean verify` en la etapa de construcción multi-stage; un test fallido detiene la creación de la imagen final.
+- `dockerhub-release.yml` ejecuta build de las cinco imágenes y un despliegue de integración con pruebas de aceptación; la publicación SHA-tagged en Docker Hub depende de la aceptación.
+- `security-scan.yml` ejecuta Gitleaks en pushes y PRs y Dependency Review en PRs.
+- `scripts/acceptance-tests.sh` comprueba salud del API Gateway, registro de Eureka y lecturas GET a jugadores, recintos y torneos.
+- Para EKS, el workflow instala Metrics Server, Istio y el add-on `amazon-cloudwatch-observability`; después aplica Gateway, VirtualService, mTLS y HPA.
+- La protección de `main` y `develop` requiere un ruleset administrativo documentado en `docs/GITHUB_PROTECTION.md`; debe habilitarse y verificarse manualmente en GitHub Settings.
