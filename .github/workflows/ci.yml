@@ -39,9 +39,39 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
+      - name: Configurar mirror Maven Central
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.m2"
+          cat > "$HOME/.m2/settings.xml" <<'EOF'
+          <settings xmlns="http://maven.apache.org/SETTINGS/1.2.0">
+            <mirrors>
+              <mirror>
+                <id>google-maven-central</id>
+                <mirrorOf>central</mirrorOf>
+                <url>https://maven-central.storage-download.googleapis.com/maven2/</url>
+              </mirror>
+            </mirrors>
+          </settings>
+          EOF
       - name: Compilar y ejecutar pruebas
         working-directory: ${{ matrix.service }}
-        run: mvn -B -ntp clean verify
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4 5 6; do
+            if mvn -B -ntp -Dmaven.wagon.http.retryHandler.count=5 clean verify; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 6 ]; then
+              echo "::error::Maven no pudo resolver dependencias tras 6 intentos."
+              exit 1
+            fi
+            delay=$((attempt * 15))
+            echo "Maven falló; nuevo intento en ${delay}s (${attempt}/6)."
+            sleep "$delay"
+          done
       - name: Publicar reportes de pruebas
         if: always()
         uses: actions/upload-artifact@v4
@@ -107,12 +137,44 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
+      - name: Configurar mirror Maven Central
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.m2"
+          cat > "$HOME/.m2/settings.xml" <<'EOF'
+          <settings xmlns="http://maven.apache.org/SETTINGS/1.2.0">
+            <mirrors>
+              <mirror>
+                <id>google-maven-central</id>
+                <mirrorOf>central</mirrorOf>
+                <url>https://maven-central.storage-download.googleapis.com/maven2/</url>
+              </mirror>
+            </mirrors>
+          </settings>
+          EOF
       - name: Compilar módulos para análisis
         shell: bash
         run: |
           set -euo pipefail
           for service in api-gateway eureka-server jugador-service recinto-service torneos-service; do
-            mvn -B -ntp -DskipTests -f "$service/pom.xml" clean package
+            echo "Preparando artefactos para SonarQube: $service"
+            success=false
+            for attempt in 1 2 3 4 5 6; do
+              if mvn -B -ntp -Dmaven.wagon.http.retryHandler.count=5 -DskipTests -f "$service/pom.xml" clean package; then
+                success=true
+                break
+              fi
+              if [ "$attempt" -lt 6 ]; then
+                delay=$((attempt * 15))
+                echo "Compilación de $service falló por posible indisponibilidad del repositorio; reintento en ${delay}s (${attempt}/6)."
+                sleep "$delay"
+              fi
+            done
+            if [ "$success" != true ]; then
+              echo "::error::No fue posible compilar $service tras 6 intentos."
+              exit 1
+            fi
           done
       - name: Esperar disponibilidad de SonarQube
         shell: bash
